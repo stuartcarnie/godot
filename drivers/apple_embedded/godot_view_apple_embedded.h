@@ -55,7 +55,6 @@ class String;
 @property(assign, nonatomic) DisplayServerEnums::ScreenHingeStatus hingeStatus;
 @property(assign, nonatomic) float hingeAngle;
 
-@property(assign, nonatomic) BOOL useCADisplayLink;
 @property(strong, readonly, nonatomic) CALayer<GDTDisplayLayer> *renderingLayer;
 @property(assign, readonly, nonatomic) BOOL canRender;
 
