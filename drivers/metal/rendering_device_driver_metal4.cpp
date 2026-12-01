@@ -52,12 +52,13 @@ RDD::FenceID RenderingDeviceDriverMetal::fence_create() {
 
 Error RenderingDeviceDriverMetal::fence_wait(FenceID p_fence) {
 	Fence *fence = (Fence *)(p_fence.id);
-
-	bool signaled = fence->event->waitUntilSignaledValue(fence->value, 1000);
-	if (!signaled) {
+	while (!fence->event->waitUntilSignaledValue(fence->value, 2000)) {
+#ifdef DEBUG_ENABLED
 		ERR_PRINT("timeout waiting for fence");
+#else
+		print_verbose("timeout waiting for fence");
+#endif
 	}
-
 	return OK;
 }
 
