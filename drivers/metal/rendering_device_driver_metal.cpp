@@ -420,10 +420,8 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create(const TextureFormat &p
 		ERR_FAIL_V_MSG(TextureID(), "Unable to create texture.");
 	}
 
-	if (main_residency_set && (usage & MTL::TextureUsageRenderTarget)) {
-		MutexLock lock(imported_textures_mutex);
-		main_residency_set->addAllocation(tex_info->texture.get());
-		main_residency_set->commit();
+	if (usage & MTL::TextureUsageRenderTarget) {
+		_add_resident_allocation(tex_info->texture.get());
 	}
 
 	return TextureID(tex_info);
@@ -468,10 +466,7 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_from_extension(uint64_
 		imported_textures.push_back(tex_info->texture.get());
 	}
 
-	if (main_residency_set) {
-		main_residency_set->addAllocation(tex_info->texture.get());
-		main_residency_set->commit();
-	}
+	_add_resident_allocation(tex_info->texture.get());
 
 	return TextureID(tex_info);
 }
@@ -519,11 +514,7 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared(TextureID p_ori
 	TextureInfo *tex_info = VersatileResource::allocate<TextureInfo>(resources_allocator);
 	tex_info->texture = NS::TransferPtr(obj);
 	// Texture views need their own residency.
-	if (main_residency_set) {
-		MutexLock lock(imported_textures_mutex);
-		main_residency_set->addAllocation(obj);
-		main_residency_set->commit();
-	}
+	_add_resident_allocation(obj);
 	return TextureID(tex_info);
 }
 
@@ -585,30 +576,37 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
 	TextureInfo *tex_info = VersatileResource::allocate<TextureInfo>(resources_allocator);
 	tex_info->texture = NS::TransferPtr(obj);
 	// Texture views need their own residency.
+	_add_resident_allocation(obj);
+	return TextureID(tex_info);
+}
+
+void RenderingDeviceDriverMetal::_add_resident_allocation(MTL::Allocation *p_allocation) {
 	if (main_residency_set) {
 		MutexLock lock(imported_textures_mutex);
-		main_residency_set->addAllocation(obj);
+		main_residency_set->addAllocation(p_allocation);
 		main_residency_set->commit();
 	}
-	return TextureID(tex_info);
+}
+
+void RenderingDeviceDriverMetal::_remove_resident_allocation(MTL::Allocation *p_allocation) {
+	if (main_residency_set) {
+		MutexLock lock(imported_textures_mutex);
+		main_residency_set->removeAllocation(p_allocation);
+		main_residency_set->commit();
+	}
 }
 
 void RenderingDeviceDriverMetal::texture_free(TextureID p_texture) {
 	TextureInfo *tex_info = (TextureInfo *)p_texture.id;
 	if (tex_info->imported) {
-		MutexLock lock(imported_textures_mutex);
-		imported_textures.erase(tex_info->texture.get());
-
-		if (main_residency_set) {
-			main_residency_set->removeAllocation(tex_info->texture.get());
-			main_residency_set->commit();
+		{
+			MutexLock lock(imported_textures_mutex);
+			imported_textures.erase(tex_info->texture.get());
 		}
-	}
-	// Texture views and render targets need their own residency.
-	if (main_residency_set && !tex_info->imported && !tex_info->rasterization_rate_map && (tex_info->texture.get()->parentTexture() != nullptr || (tex_info->texture.get()->usage() & MTL::TextureUsageRenderTarget))) {
-		MutexLock lock(imported_textures_mutex);
-		main_residency_set->removeAllocation(tex_info->texture.get());
-		main_residency_set->commit();
+		_remove_resident_allocation(tex_info->texture.get());
+	} else if (!tex_info->rasterization_rate_map && (tex_info->texture.get()->parentTexture() != nullptr || (tex_info->texture.get()->usage() & MTL::TextureUsageRenderTarget))) {
+		// Texture views and render targets need their own residency.
+		_remove_resident_allocation(tex_info->texture.get());
 	}
 	allocator->free_texture(*tex_info);
 	allocator->free_buffer(tex_info->linear_backing);

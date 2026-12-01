@@ -576,11 +576,24 @@ public:
 			texture_descriptor->setUsage(MTL::TextureUsageRenderTarget);
 			texture_descriptor->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
 			texture_descriptor->setStorageMode(MTL::StorageModePrivate);
+			// The device driver adds the layer's residency set to its queue, so the
+			// textures that stand in for a drawable must be in that set too.
+			MTL::ResidencySet *residency_set = nullptr;
+			if (__builtin_available(macOS 26.0, iOS 26.0, tvOS 26.0, visionOS 26.0, *)) {
+				residency_set = layer->residencySet();
+			}
 			if (texture) {
+				if (residency_set) {
+					residency_set->removeAllocation(texture);
+				}
 				texture->release();
 			}
 			texture = device->newTexture(texture_descriptor);
 			textures[rear] = texture;
+			if (residency_set) {
+				residency_set->addAllocation(texture);
+				residency_set->commit();
+			}
 		}
 
 		frame_buffer.size = Size2i(width, height);

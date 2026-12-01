@@ -269,6 +269,7 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 			render.encoder = NS::RetainPtr(command_buffer->renderCommandEncoder(render.desc.get()));
 			render.encoder_raster = MDRenderPipeline::RasterState();
 			_fence_wait(render.encoder.get());
+			render.encoder->setArgumentTable(render.args.get(), MTL::RenderStageVertex | MTL::RenderStageFragment);
 		}
 
 		if (render.pipeline != rp) {
@@ -621,6 +622,8 @@ void MDCommandBuffer::copy_texture(RDD::TextureID p_src_texture, RDD::TextureID 
 		// Map the source pixel format to the dst through a texture view on the source texture.
 		src_view = NS::TransferPtr(src->newTextureView(dst_fmt));
 		src = src_view.get();
+		// The command buffer does not retain the view; keep it until the command buffer is reused.
+		retain_resource(src);
 	}
 
 	for (uint32_t i = 0; i < p_regions.size(); i++) {
@@ -904,6 +907,7 @@ void MDCommandBuffer::render_clear_attachments(VectorView<RDD::AttachmentClear> 
 	enc->setArgumentTable(_args_clear.get(), MTL::RenderStageVertex | MTL::RenderStageFragment);
 
 	enc->drawPrimitives(MTL::PrimitiveTypeTriangle, (NS::UInteger)0, vertex_count);
+	enc->setArgumentTable(render.args.get(), MTL::RenderStageVertex | MTL::RenderStageFragment);
 	enc->popDebugGroup();
 
 	render.dirty.set_flag((RenderState::DirtyFlag)(RenderState::DIRTY_PIPELINE | RenderState::DIRTY_RASTER));
@@ -1142,6 +1146,8 @@ void MDCommandBuffer::render_next_subpass() {
 		render.encoder = NS::RetainPtr(command_buffer->renderCommandEncoder(desc.get()));
 		render.encoder_raster = MDRenderPipeline::RasterState();
 		_fence_wait(render.encoder.get());
+		// Draws that bind no uniform sets never reach the bind in _render_bind_uniform_sets.
+		render.encoder->setArgumentTable(render.args.get(), MTL::RenderStageVertex | MTL::RenderStageFragment);
 
 		if (!render.is_rendering_entire_area) {
 			_render_clear_render_area();

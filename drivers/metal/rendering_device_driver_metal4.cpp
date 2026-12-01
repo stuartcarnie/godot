@@ -94,7 +94,7 @@ Error RenderingDeviceDriverMetal::command_queue_execute_and_present(CommandQueue
 	// If we have swap chains to present, this must be the device_queue.
 	DEV_ASSERT((p_swap_chains.size() > 0 && queue == device_queue.get()) || p_swap_chains.size() == 0);
 
-	_update_heap_residency();
+	_update_residency();
 
 	uint32_t size = p_cmd_buffers.size();
 	if (size == 0) {
@@ -179,31 +179,53 @@ void RenderingDeviceDriverMetal::remove_residency_set_to_main_queue(MTL::Residen
 	device_queue->removeResidencySet(p_set);
 }
 
-void RenderingDeviceDriverMetal::_update_heap_residency() {
-	if (allocator->get_heap_generation() == resident_heap_generation) {
-		return;
-	}
-	LocalVector<MTL::Heap *> heaps;
-	resident_heap_generation = allocator->get_heaps(heaps);
+void RenderingDeviceDriverMetal::_add_resident_allocation(MTL::Allocation *p_allocation) {
+	MutexLock lock(residency_mutex);
+	pending_resident_adds.push_back(NS::RetainPtr(p_allocation));
+}
+
+void RenderingDeviceDriverMetal::_remove_resident_allocation(MTL::Allocation *p_allocation) {
+	MutexLock lock(residency_mutex);
+	pending_resident_removes.push_back(NS::RetainPtr(p_allocation));
+}
+
+void RenderingDeviceDriverMetal::_update_residency() {
+	// Transfer workers submit from other threads.
+	MutexLock lock(residency_mutex);
 
 	MTL::ResidencySet *mrs = main_residency_set.get();
-	bool changed = false;
-	for (MTL::Heap *heap : heaps) {
-		if (resident_heaps.find(heap) < 0) {
-			mrs->addAllocation(heap);
-			changed = true;
-		}
+	bool changed = !pending_resident_adds.is_empty() || !pending_resident_removes.is_empty();
+	// Adds first: an allocation created and freed since the last update is in both lists.
+	for (const NS::SharedPtr<MTL::Allocation> &allocation : pending_resident_adds) {
+		mrs->addAllocation(allocation.get());
 	}
-	for (MTL::Heap *heap : resident_heaps) {
-		if (heaps.find(heap) < 0) {
-			mrs->removeAllocation(heap);
-			changed = true;
-		}
+	for (const NS::SharedPtr<MTL::Allocation> &allocation : pending_resident_removes) {
+		mrs->removeAllocation(allocation.get());
 	}
+	pending_resident_adds.clear();
+	pending_resident_removes.clear();
+
+	if (allocator->get_heap_generation() != resident_heap_generation) {
+		LocalVector<MTL::Heap *> heaps;
+		resident_heap_generation = allocator->get_heaps(heaps);
+		for (MTL::Heap *heap : heaps) {
+			if (resident_heaps.find(heap) < 0) {
+				mrs->addAllocation(heap);
+				changed = true;
+			}
+		}
+		for (MTL::Heap *heap : resident_heaps) {
+			if (heaps.find(heap) < 0) {
+				mrs->removeAllocation(heap);
+				changed = true;
+			}
+		}
+		resident_heaps = heaps;
+	}
+
 	if (changed) {
 		mrs->commit();
 	}
-	resident_heaps = heaps;
 }
 
 #pragma mark - Command Buffers
