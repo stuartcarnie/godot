@@ -160,6 +160,10 @@ protected:
 	virtual void add_residency_set_to_main_queue(MTL::ResidencySet *p_set) = 0;
 	virtual void remove_residency_set_to_main_queue(MTL::ResidencySet *p_set) = 0;
 	NS::SharedPtr<MTL::ResidencySet> main_residency_set;
+	/// Adds or removes an allocation that needs its own entry in `main_residency_set`:
+	/// a texture view, a render target or an imported texture.
+	virtual void _add_resident_allocation(MTL::Allocation *p_allocation);
+	virtual void _remove_resident_allocation(MTL::Allocation *p_allocation);
 	GODOT_CLANG_WARNING_POP
 
 	SyncMode sync_mode = Barriers;

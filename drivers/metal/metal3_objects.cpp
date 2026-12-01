@@ -762,6 +762,8 @@ void MDCommandBuffer::copy_texture(RDD::TextureID p_src_texture, RDD::TextureID 
 	if (src_fmt != dst_fmt) {
 		src_view = NS::TransferPtr(src->newTextureView(dst_fmt));
 		src = src_view.get();
+		// The command buffer does not retain the view; keep it until the command buffer is reused.
+		retain_resource(src);
 	}
 
 	for (uint32_t i = 0; i < p_regions.size(); i++) {
