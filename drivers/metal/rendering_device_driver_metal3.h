@@ -34,6 +34,7 @@
 #include "drivers/metal/rendering_device_driver_metal.h"
 
 #include <Metal/Metal.hpp>
+#include <dispatch/dispatch.h>
 
 namespace MTL3 {
 
@@ -48,10 +49,9 @@ class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) RenderingDeviceDriverMet
 	uint64_t resident_heaps_generation = 0;
 
 	struct Fence {
-		NS::SharedPtr<MTL::SharedEvent> event;
-		uint64_t value = 0;
+		dispatch_group_t group = nullptr;
 		MTL::CommandBufferHandler completed_handler = nullptr;
-		explicit Fence(NS::SharedPtr<MTL::SharedEvent> p_event);
+		Fence();
 		~Fence();
 		void signal(MTL::CommandBuffer *p_cb);
 		Error wait(uint32_t p_timeout_ms);
@@ -65,6 +65,10 @@ class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) RenderingDeviceDriverMet
 	};
 
 	Vector<MDCommandBuffer *> command_buffers;
+
+	// Logs the error of a failed command buffer.
+	MTL::CommandBufferHandler error_handler = nullptr;
+	void _commit(MDCommandBuffer *p_cmd_buffer);
 
 	// GPU timestamps require barrier synchronization, so the level fences order the
 	// timestamp encoders against the work they bracket.
