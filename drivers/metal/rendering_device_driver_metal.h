@@ -160,6 +160,10 @@ protected:
 	virtual void add_residency_set_to_main_queue(MTL::ResidencySet *p_set) = 0;
 	virtual void remove_residency_set_to_main_queue(MTL::ResidencySet *p_set) = 0;
 	NS::SharedPtr<MTL::ResidencySet> main_residency_set;
+	/// Adds or removes an allocation that needs its own entry in `main_residency_set`:
+	/// a texture view, a render target or an imported texture.
+	virtual void _add_resident_allocation(MTL::Allocation *p_allocation);
+	virtual void _remove_resident_allocation(MTL::Allocation *p_allocation);
 	GODOT_CLANG_WARNING_POP
 
 	SyncMode sync_mode = Barriers;
@@ -174,6 +178,10 @@ protected:
 	LocalVector<MTL::Texture *> imported_textures;
 
 public:
+	/// True when a residency set on the command queue makes resources available to shaders,
+	/// so that encoders don't have to declare them.
+	bool has_residency_set() const { return main_residency_set.get() != nullptr; }
+
 	void encode_imported_resources(MTL::RenderCommandEncoder *p_enc);
 	void encode_imported_resources(MTL::ComputeCommandEncoder *p_enc);
 

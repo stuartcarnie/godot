@@ -420,6 +420,10 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create(const TextureFormat &p
 		ERR_FAIL_V_MSG(TextureID(), "Unable to create texture.");
 	}
 
+	if (usage & MTL::TextureUsageRenderTarget) {
+		_add_resident_allocation(tex_info->texture.get());
+	}
+
 	return TextureID(tex_info);
 }
 
@@ -462,10 +466,7 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_from_extension(uint64_
 		imported_textures.push_back(tex_info->texture.get());
 	}
 
-	if (main_residency_set) {
-		main_residency_set->addAllocation(tex_info->texture.get());
-		main_residency_set->commit();
-	}
+	_add_resident_allocation(tex_info->texture.get());
 
 	return TextureID(tex_info);
 }
@@ -512,6 +513,8 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared(TextureID p_ori
 
 	TextureInfo *tex_info = VersatileResource::allocate<TextureInfo>(resources_allocator);
 	tex_info->texture = NS::TransferPtr(obj);
+	// Texture views need their own residency.
+	_add_resident_allocation(obj);
 	return TextureID(tex_info);
 }
 
@@ -572,19 +575,38 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
 
 	TextureInfo *tex_info = VersatileResource::allocate<TextureInfo>(resources_allocator);
 	tex_info->texture = NS::TransferPtr(obj);
+	// Texture views need their own residency.
+	_add_resident_allocation(obj);
 	return TextureID(tex_info);
+}
+
+void RenderingDeviceDriverMetal::_add_resident_allocation(MTL::Allocation *p_allocation) {
+	if (main_residency_set) {
+		MutexLock lock(imported_textures_mutex);
+		main_residency_set->addAllocation(p_allocation);
+		main_residency_set->commit();
+	}
+}
+
+void RenderingDeviceDriverMetal::_remove_resident_allocation(MTL::Allocation *p_allocation) {
+	if (main_residency_set) {
+		MutexLock lock(imported_textures_mutex);
+		main_residency_set->removeAllocation(p_allocation);
+		main_residency_set->commit();
+	}
 }
 
 void RenderingDeviceDriverMetal::texture_free(TextureID p_texture) {
 	TextureInfo *tex_info = (TextureInfo *)p_texture.id;
 	if (tex_info->imported) {
-		MutexLock lock(imported_textures_mutex);
-		imported_textures.erase(tex_info->texture.get());
-
-		if (main_residency_set) {
-			main_residency_set->removeAllocation(tex_info->texture.get());
-			main_residency_set->commit();
+		{
+			MutexLock lock(imported_textures_mutex);
+			imported_textures.erase(tex_info->texture.get());
 		}
+		_remove_resident_allocation(tex_info->texture.get());
+	} else if (!tex_info->rasterization_rate_map && (tex_info->texture.get()->parentTexture() != nullptr || (tex_info->texture.get()->usage() & MTL::TextureUsageRenderTarget))) {
+		// Texture views and render targets need their own residency.
+		_remove_resident_allocation(tex_info->texture.get());
 	}
 	allocator->free_texture(*tex_info);
 	allocator->free_buffer(tex_info->linear_backing);
@@ -1390,9 +1412,22 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 				*sru |= stage_resource_usage(RDD::SHADER_STAGE_COMPUTE, usage);
 			}
 		};
-#define ADD_USAGE(res, stage, usage) \
-	if (sync_mode == HazardTracking) { \
-		add_usage(res, stage, usage); \
+		// Which resources of the set encoders declare with useResources:
+		// - With hazard tracking, all of them.
+		// - With a residency set on the command queue, none.
+		// - Otherwise encoders call useHeaps, which makes the heaps' resources readable. Metal
+		//   leaves out textures that can be rendered or written to, and it allows no writes, so
+		//   those are declared one by one.
+		const bool declare_all = sync_mode == HazardTracking;
+		const bool declare_not_in_heaps = !declare_all && !has_residency_set();
+
+#define ADD_BUFFER_USAGE(m_res, m_stage, m_usage) \
+	if (declare_all || (declare_not_in_heaps && ((m_usage) & MTL::ResourceUsageWrite))) { \
+		add_usage(m_res, m_stage, m_usage); \
+	}
+#define ADD_TEXTURE_USAGE(m_res, m_stage, m_usage) \
+	if (declare_all || (declare_not_in_heaps && (((m_usage) & MTL::ResourceUsageWrite) || ((m_res)->usage() & (MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderWrite))))) { \
+		add_usage(m_res, m_stage, m_usage); \
 	}
 
 		// Ensure the argument buffer exists for this set as some shader pipelines may
@@ -1418,7 +1453,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 						*(MTL::ResourceID *)(ptr + idx.texture + j) = texture->gpuResourceID();
 						*(MTL::ResourceID *)(ptr + idx.sampler + j) = sampler->gpuResourceID();
 
-						ADD_USAGE(texture, ui.active_stages, ui.usage);
+						ADD_TEXTURE_USAGE(texture, ui.active_stages, ui.usage);
 					}
 				} break;
 				case UNIFORM_TYPE_TEXTURE: {
@@ -1427,7 +1462,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 						MTL::Texture *texture = ((TextureInfo *)uniform.ids[j].id)->texture.get();
 						*(MTL::ResourceID *)(ptr + idx.texture + j) = texture->gpuResourceID();
 
-						ADD_USAGE(texture, ui.active_stages, ui.usage);
+						ADD_TEXTURE_USAGE(texture, ui.active_stages, ui.usage);
 					}
 				} break;
 				case UNIFORM_TYPE_IMAGE: {
@@ -1435,7 +1470,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 					for (size_t j = 0; j < count; j += 1) {
 						MTL::Texture *texture = ((TextureInfo *)uniform.ids[j].id)->texture.get();
 						*(MTL::ResourceID *)(ptr + idx.texture + j) = texture->gpuResourceID();
-						ADD_USAGE(texture, ui.active_stages, ui.usage);
+						ADD_TEXTURE_USAGE(texture, ui.active_stages, ui.usage);
 
 						if (idx.buffer != UINT32_MAX) {
 							// Emulated atomic image access.
@@ -1443,7 +1478,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 							MTL::Buffer *buffer = (parent ? parent : texture)->buffer();
 							*(MTLGPUAddress *)(ptr + idx.buffer + j) = buffer->gpuAddress();
 
-							ADD_USAGE(buffer, ui.active_stages, ui.usage);
+							ADD_BUFFER_USAGE(buffer, ui.active_stages, ui.usage);
 						}
 					}
 				} break;
@@ -1461,7 +1496,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 					const BufferInfo *buffer = (const BufferInfo *)uniform.ids[0].id;
 					*(MTLGPUAddress *)(ptr + idx.buffer) = buffer->buffer.get()->gpuAddress();
 
-					ADD_USAGE(buffer->buffer.get(), ui.active_stages, ui.usage);
+					ADD_BUFFER_USAGE(buffer->buffer.get(), ui.active_stages, ui.usage);
 				} break;
 				case UNIFORM_TYPE_INPUT_ATTACHMENT: {
 					size_t count = uniform.ids.size();
@@ -1469,7 +1504,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 						MTL::Texture *texture = ((TextureInfo *)uniform.ids[j].id)->texture.get();
 						*(MTL::ResourceID *)(ptr + idx.texture + j) = texture->gpuResourceID();
 
-						ADD_USAGE(texture, ui.active_stages, ui.usage);
+						ADD_TEXTURE_USAGE(texture, ui.active_stages, ui.usage);
 					}
 				} break;
 				case UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC:
@@ -1478,7 +1513,7 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 					const MetalBufferDynamicInfo *buffer = (const MetalBufferDynamicInfo *)uniform.ids[0].id;
 					*(MTLGPUAddress *)(ptr + idx.buffer) = buffer->buffer.get()->gpuAddress();
 
-					ADD_USAGE(buffer->buffer.get(), ui.active_stages, ui.usage);
+					ADD_BUFFER_USAGE(buffer->buffer.get(), ui.active_stages, ui.usage);
 				} break;
 				default: {
 					DEV_ASSERT(false);
@@ -1486,18 +1521,17 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 			}
 		}
 
-#undef ADD_USAGE
+#undef ADD_BUFFER_USAGE
+#undef ADD_TEXTURE_USAGE
 
-		if (sync_mode == HazardTracking) {
-			for (const KeyValue<MTL::Resource *, StageResourceUsage> &keyval : bound_resources) {
-				ResourceVector *resources = set->usage_to_resources.getptr(keyval.value);
-				if (resources == nullptr) {
-					resources = &set->usage_to_resources.insert(keyval.value, ResourceVector())->value;
-				}
-				int64_t pos = resources->span().bisect(keyval.key, true);
-				if (pos == resources->size() || (*resources)[pos] != keyval.key) {
-					resources->insert(pos, keyval.key);
-				}
+		for (const KeyValue<MTL::Resource *, StageResourceUsage> &keyval : bound_resources) {
+			ResourceVector *resources = set->usage_to_resources.getptr(keyval.value);
+			if (resources == nullptr) {
+				resources = &set->usage_to_resources.insert(keyval.value, ResourceVector())->value;
+			}
+			int64_t pos = resources->span().bisect(keyval.key, true);
+			if (pos == resources->size() || (*resources)[pos] != keyval.key) {
+				resources->insert(pos, keyval.key);
 			}
 		}
 
@@ -2545,6 +2579,7 @@ void RenderingDeviceDriverMetal::gpu_capture_end() {
 void RenderingDeviceDriverMetal::begin_segment(uint32_t p_frame_index, uint32_t p_frames_drawn) {
 	_frame_index = p_frame_index;
 	_frames_drawn = p_frames_drawn;
+	allocator->next_frame(p_frames_drawn);
 }
 
 void RenderingDeviceDriverMetal::end_segment() {
@@ -3080,7 +3115,7 @@ Error RenderingDeviceDriverMetal::_initialize(uint32_t p_device_index, uint32_t 
 	// on Metal 3 it is the residency mechanism (useHeaps), and Metal 4 always
 	// runs barriers.
 	bool use_heaps = sync_mode == Barriers;
-	allocator = MetalAllocator::create(device, use_heaps);
+	allocator = MetalAllocator::create(device, use_heaps, p_frame_count);
 	if (use_heaps) {
 		print_verbose("Metal: heap suballocation enabled.");
 	}
