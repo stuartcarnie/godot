@@ -44,13 +44,12 @@ void godot_apple_embedded_plugins_deinitialize() {}
 
 target_sources(visionos PRIVATE
         ${_apple_embedded_plugins_stub}
-	${CMAKE_SOURCE_DIR}/drivers/apple_embedded/godot_swiftui_view_controller.swift
+        ${CMAKE_SOURCE_DIR}/drivers/apple_embedded/godot_swiftui_view_controller.swift
 )
 
 target_link_libraries(visionos
-        PUBLIC
-        $<$<BOOL:${ENABLE_METAL}>:metal>
         PRIVATE
+        $<$<BOOL:${ENABLE_METAL}>:metal>
         apple_embedded
 )
 target_compile_definitions(visionos

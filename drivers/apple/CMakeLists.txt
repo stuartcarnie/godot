@@ -18,3 +18,8 @@ target_sources(drivers PRIVATE
 )
 # [[[end]]]
 
+target_link_libraries(drivers
+        PRIVATE
+        metal-cpp
+)
+

@@ -73,7 +73,7 @@ target_sources(godot-module-openxr
 )
 
 target_link_libraries(godot-module-openxr
-        PUBLIC
+        PRIVATE
         $<$<AND:$<BOOL:${ENABLE_OPENGL}>,$<BOOL:${OPENGL_FOUND}>,$<NOT:$<STREQUAL:${CMAKE_SYSTEM_NAME},Darwin>>>:gles3>
         $<$<AND:$<BOOL:${ENABLE_VULKAN}>,$<BOOL:${VULKAN_FOUND}>>:driver-vulkan>
         $<$<BOOL:${ENABLE_METAL}>:metal>

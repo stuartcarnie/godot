@@ -108,7 +108,7 @@ if (ENABLE_VULKAN AND VULKAN_FOUND)
 endif ()
 
 target_link_libraries(macos
-        PUBLIC
+        PRIVATE
         $<$<BOOL:${ENABLE_METAL}>:metal>
 )
 target_compile_definitions(macos

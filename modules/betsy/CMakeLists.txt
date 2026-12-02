@@ -43,8 +43,10 @@ target_sources(godot-module-betsy PRIVATE
 )
 # [[[end]]]
 
-target_link_libraries(godot-module-betsy PUBLIC
+target_link_libraries(godot-module-betsy
+        PUBLIC
         core
+        PRIVATE
         $<$<BOOL:${ENABLE_VULKAN}>:vulkan>
         $<$<BOOL:${ENABLE_METAL}>:metal>
 )

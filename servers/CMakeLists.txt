@@ -28,8 +28,10 @@ target_sources(servers PRIVATE
         server_wrap_mt_common.h
 )
 # [[[end]]]
-target_link_libraries(servers PUBLIC
+target_link_libraries(servers
+        PUBLIC
         core
+        PRIVATE
         $<$<BOOL:${ENABLE_VULKAN}>:vulkan>
         $<$<BOOL:${ENABLE_METAL}>:metal>
 )

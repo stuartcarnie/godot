@@ -42,8 +42,10 @@ target_sources(godot-module-lightmapper-rd PRIVATE
 )
 # [[[end]]]
 
-target_link_libraries(godot-module-lightmapper-rd PUBLIC
+target_link_libraries(godot-module-lightmapper-rd
+        PUBLIC
         core
+        PRIVATE
         $<$<BOOL:${ENABLE_VULKAN}>:vulkan>
         $<$<BOOL:${ENABLE_METAL}>:metal>
 )

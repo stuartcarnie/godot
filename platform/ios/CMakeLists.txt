@@ -58,9 +58,8 @@ if (ENABLE_VULKAN AND VULKAN_FOUND)
 endif ()
 
 target_link_libraries(ios
-        PUBLIC
-        $<$<BOOL:${ENABLE_METAL}>:metal>
         PRIVATE
+        $<$<BOOL:${ENABLE_METAL}>:metal>
         apple_embedded
 )
 target_compile_definitions(ios
