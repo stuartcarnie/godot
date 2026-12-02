@@ -967,16 +967,14 @@ void MDCommandBuffer::_render_set_dirty_state() {
 	}
 
 	if (render.dirty.has_flag(RenderState::DIRTY_VERTEX)) {
-		uint32_t p_binding_count = render.vertex_buffers.size();
+		uint32_t p_binding_count = render.vertex_addresses.size();
 		if (p_binding_count > 0) {
 			uint32_t first = device_driver->get_metal_buffer_index_for_vertex_attribute_binding(p_binding_count - 1);
 
-			MTL::Buffer **buf_ptr = render.vertex_buffers.ptr();
-			NS::UInteger *ofs_ptr = render.vertex_offsets.ptr();
+			const uint64_t *address = render.vertex_addresses.ptr();
 			for (uint32_t i = first; i < first + p_binding_count; i++) {
-				render.args->setAddress((*buf_ptr)->gpuAddress() + *ofs_ptr, i);
-				buf_ptr++;
-				ofs_ptr++;
+				render.args->setAddress(*address, i);
+				address++;
 			}
 		}
 	}
@@ -1012,8 +1010,7 @@ void MDCommandBuffer::_render_bind_uniform_sets() {
 			_bind_uniforms_direct(set, shader, render.residency_set.get(), render.args.get(), index, dynamic_offsets);
 		}
 	}
-
-	render.encoder->setArgumentTable(render.args.get(), MTL::RenderStageVertex | MTL::RenderStageFragment);
+	// The argument table is bound when the encoder is created; Metal reads it at each draw.
 }
 
 void MDCommandBuffer::render_begin_pass(RDD::RenderPassID p_render_pass, RDD::FramebufferID p_frameBuffer, RDD::CommandBufferType p_cmd_buffer_type, const Rect2i &p_rect, VectorView<RDD::RenderPassClearValue> p_clear_values) {
@@ -1180,8 +1177,7 @@ void MDCommandBuffer::render_draw(uint32_t p_vertex_count,
 void MDCommandBuffer::render_bind_vertex_buffers(uint32_t p_binding_count, const RDD::BufferID *p_buffers, const uint64_t *p_offsets, uint64_t p_dynamic_offsets) {
 	DEV_ASSERT(type == MDCommandBufferStateType::Render);
 
-	render.vertex_buffers.resize(p_binding_count);
-	render.vertex_offsets.resize(p_binding_count);
+	render.vertex_addresses.resize(p_binding_count);
 
 	// Reverse the buffers, as their bindings are assigned in descending order.
 	for (uint32_t i = 0; i < p_binding_count; i += 1) {
@@ -1194,19 +1190,16 @@ void MDCommandBuffer::render_bind_vertex_buffers(uint32_t p_binding_count, const
 			p_dynamic_offsets >>= 2;
 			dynamic_offset = frame_idx * dyn_buf->size_bytes;
 		}
-		render.vertex_buffers[i] = buf_info->buffer.get();
-		render.vertex_offsets[i] = dynamic_offset + p_offsets[p_binding_count - i - 1];
+		render.vertex_addresses[i] = buf_info->gpu_address + dynamic_offset + p_offsets[p_binding_count - i - 1];
 	}
 
 	if (render.encoder) {
 		uint32_t first = device_driver->get_metal_buffer_index_for_vertex_attribute_binding(p_binding_count - 1);
 
-		MTL::Buffer **buf_ptr = render.vertex_buffers.ptr();
-		NS::UInteger *ofs_ptr = render.vertex_offsets.ptr();
+		const uint64_t *address = render.vertex_addresses.ptr();
 		for (uint32_t i = first; i < first + p_binding_count; i++) {
-			render.args->setAddress((*buf_ptr)->gpuAddress() + *ofs_ptr, i);
-			buf_ptr++;
-			ofs_ptr++;
+			render.args->setAddress(*address, i);
+			address++;
 		}
 		render.dirty.clear_flag(RenderState::DIRTY_VERTEX);
 	} else {
@@ -1219,7 +1212,8 @@ void MDCommandBuffer::render_bind_index_buffer(RDD::BufferID p_buffer, RDD::Inde
 
 	const RenderingDeviceDriverMetal::BufferInfo *buffer = (const RenderingDeviceDriverMetal::BufferInfo *)p_buffer.id;
 
-	render.index_buffer = buffer->buffer.get();
+	render.index_address = buffer->gpu_address;
+	render.index_length = buffer->length;
 	render.index_type = p_format == RDD::IndexBufferFormat::INDEX_BUFFER_FORMAT_UINT16 ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32;
 	render.index_offset = p_offset;
 }
@@ -1247,8 +1241,8 @@ void MDCommandBuffer::render_draw_indexed(uint32_t p_index_count,
 	// TODO(sgc): Verify length is correctly calculated
 	enc->drawIndexedPrimitives(render.pipeline->raster_state.render_primitive,
 			p_index_count, render.index_type,
-			render.index_buffer->gpuAddress() + index_offset,
-			render.index_buffer->length() - index_offset,
+			render.index_address + index_offset,
+			render.index_length - index_offset,
 			p_instance_count, p_vertex_offset, p_first_instance);
 }
 
@@ -1263,8 +1257,8 @@ void MDCommandBuffer::render_draw_indexed_indirect(RDD::BufferID p_indirect_buff
 	const RenderingDeviceDriverMetal::BufferInfo *indirect_buf = (const RenderingDeviceDriverMetal::BufferInfo *)p_indirect_buffer.id;
 	MTL::Buffer *indirect_buffer = indirect_buf->buffer.get();
 	uint64_t indirect_addr = indirect_buffer->gpuAddress() + p_offset;
-	uint64_t index_addr = render.index_buffer->gpuAddress();
-	NS::UInteger index_length = render.index_buffer->length();
+	uint64_t index_addr = render.index_address;
+	NS::UInteger index_length = render.index_length;
 
 	for (uint32_t i = 0; i < p_draw_count; i++) {
 		enc->drawIndexedPrimitives(render.pipeline->raster_state.render_primitive,
@@ -1321,7 +1315,8 @@ void MDCommandBuffer::RenderState::reset() {
 	is_rendering_entire_area = false;
 	desc.reset();
 	encoder.reset();
-	index_buffer = nullptr;
+	index_address = 0;
+	index_length = 0;
 	index_type = MTL::IndexTypeUInt16;
 	dirty = DIRTY_NONE;
 	uniform_sets.clear();
@@ -1331,10 +1326,7 @@ void MDCommandBuffer::RenderState::reset() {
 	viewports.clear();
 	scissors.clear();
 	blend_constants.reset();
-	bzero(vertex_buffers.ptr(), sizeof(MTL::Buffer *) * vertex_buffers.size());
-	vertex_buffers.clear();
-	bzero(vertex_offsets.ptr(), sizeof(NS::UInteger) * vertex_offsets.size());
-	vertex_offsets.clear();
+	vertex_addresses.clear();
 }
 
 void MDCommandBuffer::RenderState::end_encoding() {
@@ -1586,13 +1578,13 @@ void MDCommandBuffer::_bind_uniforms_argument_buffers(MDUniformSet *p_set, MDSha
 			uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xf;
 
 			const MetalBufferDynamicInfo *buf_info = (const MetalBufferDynamicInfo *)uniform.ids[0].id;
-			uint64_t gpu_address = buf_info->buffer.get()->gpuAddress() + frame_idx * buf_info->size_bytes;
+			uint64_t gpu_address = buf_info->gpu_address + frame_idx * buf_info->size_bytes;
 			*(uint64_t *)(ptr + idx.buffer) = gpu_address;
 		}
 
 		render.args->setAddress(alloc.gpu_address, p_set_index);
 	} else {
-		render.args->setAddress(p_set->arg_buffer.buffer->gpuAddress(), p_set_index);
+		render.args->setAddress(p_set->arg_buffer.gpu_address, p_set_index);
 	}
 }
 
@@ -1670,12 +1662,12 @@ void MDCommandBuffer::_bind_uniforms_direct(MDUniformSet *p_set, MDShader *p_sha
 			case RDD::UNIFORM_TYPE_UNIFORM_BUFFER:
 			case RDD::UNIFORM_TYPE_STORAGE_BUFFER: {
 				const RDM::BufferInfo *buf_info = (const RDM::BufferInfo *)uniform.ids[0].id;
-				p_args->setAddress(buf_info->buffer.get()->gpuAddress(), indexes.buffer);
+				p_args->setAddress(buf_info->gpu_address, indexes.buffer);
 			} break;
 			case RDD::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC:
 			case RDD::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC: {
 				const MetalBufferDynamicInfo *buf_info = (const MetalBufferDynamicInfo *)uniform.ids[0].id;
-				p_args->setAddress(buf_info->buffer.get()->gpuAddress() + frame_idx * buf_info->size_bytes, indexes.buffer);
+				p_args->setAddress(buf_info->gpu_address + frame_idx * buf_info->size_bytes, indexes.buffer);
 			} break;
 			case RDD::UNIFORM_TYPE_INPUT_ATTACHMENT: {
 				size_t count = uniform.ids.size();
@@ -1722,13 +1714,13 @@ void MDCommandBuffer::_bind_uniforms_argument_buffers_compute(MDUniformSet *p_se
 			uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xf;
 
 			const MetalBufferDynamicInfo *buf_info = (const MetalBufferDynamicInfo *)uniform.ids[0].id;
-			uint64_t gpu_address = buf_info->buffer.get()->gpuAddress() + frame_idx * buf_info->size_bytes;
+			uint64_t gpu_address = buf_info->gpu_address + frame_idx * buf_info->size_bytes;
 			*(uint64_t *)(ptr + idx.buffer) = gpu_address;
 		}
 
 		compute.args->setAddress(alloc.gpu_address, p_set_index);
 	} else {
-		compute.args->setAddress(p_set->arg_buffer.buffer->gpuAddress(), p_set_index);
+		compute.args->setAddress(p_set->arg_buffer.gpu_address, p_set_index);
 	}
 }
 

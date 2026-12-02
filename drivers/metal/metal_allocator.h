@@ -66,6 +66,17 @@ struct MetalAllocation {
 struct MetalBuffer {
 	NS::SharedPtr<MTL::Buffer> buffer;
 	MetalAllocation allocation;
+	// Copies of the buffer's properties, which never change. Reading them from
+	// the buffer costs a message send, which adds up when done for each draw.
+	uint64_t gpu_address = 0;
+	uint64_t length = 0;
+
+	_FORCE_INLINE_ void cache_properties() {
+		if (buffer) {
+			gpu_address = buffer->gpuAddress();
+			length = buffer->length();
+		}
+	}
 };
 
 struct MetalTexture {
