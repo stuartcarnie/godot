@@ -65,6 +65,7 @@ MetalAllocator *MetalAllocator::create(MTL::Device *p_device, bool p_use_heaps, 
 MetalBuffer MetalDeviceAllocator::new_buffer(NS::UInteger p_length, MTL::ResourceOptions p_options) {
 	MetalBuffer result;
 	result.buffer = NS::TransferPtr(device->newBuffer(p_length, p_options));
+	result.cache_properties();
 	return result;
 }
 
@@ -340,6 +341,7 @@ MetalBuffer MetalHeapAllocator::new_buffer(NS::UInteger p_length, MTL::ResourceO
 	if (!result.buffer) {
 		_free_allocation(result.allocation);
 	}
+	result.cache_properties();
 	return result;
 }
 

@@ -167,12 +167,13 @@ public:
 		NS::SharedPtr<MTL4::RenderPassDescriptor> desc;
 		NS::SharedPtr<MTL4::RenderCommandEncoder> encoder;
 		NS::SharedPtr<MTL4::ArgumentTable> args;
-		MTL::Buffer *index_buffer = nullptr; // Buffer is owned by RDD.
+		uint64_t index_address = 0;
+		uint64_t index_length = 0;
 		MTL::IndexType index_type = MTL::IndexTypeUInt16;
 		_FORCE_INLINE_ size_t index_type_size() const { return index_type == MTL::IndexTypeUInt16 ? sizeof(uint16_t) : sizeof(uint32_t); }
 		uint32_t index_offset = 0;
-		LocalVector<MTL::Buffer *> vertex_buffers;
-		LocalVector<NS::UInteger> vertex_offsets;
+		// GPU address of each bound vertex buffer, offset included.
+		LocalVector<uint64_t> vertex_addresses;
 		NS::SharedPtr<MTL::ResidencySet> residency_set;
 
 		LocalVector<MDUniformSet *> uniform_sets;
@@ -213,7 +214,7 @@ public:
 		}
 
 		_FORCE_INLINE_ void mark_vertex_dirty() {
-			if (vertex_buffers.is_empty()) {
+			if (vertex_addresses.is_empty()) {
 				return;
 			}
 			dirty.set_flag(DirtyFlag::DIRTY_VERTEX);
