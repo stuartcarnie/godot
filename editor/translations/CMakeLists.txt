@@ -32,6 +32,7 @@ set_abs(GODOT_EDITOR_TRANSLATIONS_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}
         editor/km.po
         editor/ko.po
         editor/lo.po
+        editor/mk.po
         editor/nb.po
         editor/nl.po
         editor/pl.po
@@ -83,6 +84,7 @@ set_abs(GODOT_PROPERTIES_TRANSLATIONS_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}
         properties/km.po
         properties/ko.po
         properties/lo.po
+        properties/mk.po
         properties/nl.po
         properties/pl.po
         properties/pt.po
