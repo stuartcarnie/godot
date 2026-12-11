@@ -189,7 +189,7 @@ class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) SurfaceLayer final : pub
 
 public:
 	SurfaceLayer(CA::MetalLayer *p_layer, MTL::Device *p_device) :
-			Surface(p_device), layer(p_layer) {
+			Surface(p_device), layer(p_layer->retain()) {
 		layer->setAllowsNextDrawableTimeout(true);
 		layer->setFramebufferOnly(true);
 		layer->setOpaque(!OS::get_singleton()->is_layered_allowed());
@@ -198,6 +198,7 @@ public:
 	}
 
 	~SurfaceLayer() override {
+		layer->release();
 		layer = nullptr;
 	}
 

@@ -2304,7 +2304,8 @@ void DisplayServerMacOS::window_set_size(const Size2i p_size, DisplayServerEnums
 		return;
 	}
 
-	Size2i size = p_size / screen_get_max_scale();
+	Size2 fsize = Size2(p_size) / screen_get_max_scale();
+	Size2i size = fsize.ceil();
 
 	NSPoint top_left;
 	NSRect old_frame = [wd.window_object frame];
@@ -2793,7 +2794,9 @@ void DisplayServerMacOS::window_request_attention(DisplayServerEnums::WindowID p
 }
 
 void DisplayServerMacOS::window_set_taskbar_progress_value(float p_value, DisplayServerEnums::WindowID p_window) {
-	ERR_FAIL_COND(p_window != DisplayServerEnums::MAIN_WINDOW_ID);
+	if (p_window != DisplayServerEnums::MAIN_WINDOW_ID) {
+		return;
+	}
 
 	if (!dock_progress) {
 		dock_progress = [[GodotProgressView alloc] init];
@@ -2804,7 +2807,9 @@ void DisplayServerMacOS::window_set_taskbar_progress_value(float p_value, Displa
 }
 
 void DisplayServerMacOS::window_set_taskbar_progress_state(DisplayServerEnums::ProgressState p_state, DisplayServerEnums::WindowID p_window) {
-	ERR_FAIL_COND(p_window != DisplayServerEnums::MAIN_WINDOW_ID);
+	if (p_window != DisplayServerEnums::MAIN_WINDOW_ID) {
+		return;
+	}
 
 	if (!dock_progress) {
 		dock_progress = [[GodotProgressView alloc] init];

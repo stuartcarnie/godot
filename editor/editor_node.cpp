@@ -5147,7 +5147,9 @@ Error EditorNode::open_scene(const String &p_scene, bool p_ignore_broken_deps, b
 
 	RETURN_IF_ERROR(load_scene(p_scene, p_ignore_broken_deps, p_set_inherited, p_force_open_imported));
 
-	int current_scene_idx = editor_data.get_edited_scene_count() - 1;
+	// Account for the currently selected scene being empty.
+	int current_scene_idx = ignore_state ? editor_data.get_edited_scene() : editor_data.get_edited_scene_count() - 1;
+
 	Node *new_scene = editor_data.get_edited_scene_root(current_scene_idx);
 	ERR_FAIL_NULL_V(new_scene, ERR_BUG);
 
@@ -5175,6 +5177,7 @@ Error EditorNode::open_scene(const String &p_scene, bool p_ignore_broken_deps, b
 	}
 
 	_update_title();
+	scene_tabs->update_scene_tabs();
 	return OK;
 }
 
@@ -9357,7 +9360,6 @@ EditorNode::EditorNode() {
 	renderer->set_flat(true);
 	renderer->set_theme_type_variation("TopBarOptionButton");
 	renderer->set_fit_to_longest_item(false);
-	renderer->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	renderer->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	renderer->set_tooltip_auto_translate_mode(AUTO_TRANSLATE_MODE_ALWAYS);
 	renderer->set_tooltip_text(TTRC("Choose a renderer.\n\nNotes:\n- On mobile platforms, the Mobile renderer is used if Forward+ is selected here.\n- On the web platform, the Compatibility renderer is always used."));
