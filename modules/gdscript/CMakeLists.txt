@@ -94,8 +94,6 @@ if (WANT_EDITOR)
             editor/gdscript_highlighter.h
             editor/gdscript_translation_parser_plugin.cpp
             editor/gdscript_translation_parser_plugin.h
-            language_server/gdscript_extend_parser.cpp
-            language_server/gdscript_extend_parser.h
             language_server/gdscript_language_protocol.cpp
             language_server/gdscript_language_protocol.h
             language_server/gdscript_language_server.cpp
@@ -105,6 +103,8 @@ if (WANT_EDITOR)
             language_server/gdscript_workspace.cpp
             language_server/gdscript_workspace.h
             language_server/godot_lsp.h
+            language_server/lsp_parse_result.cpp
+            language_server/lsp_parse_result.h
             language_server/scene_cache.cpp
             language_server/scene_cache.h
     )
