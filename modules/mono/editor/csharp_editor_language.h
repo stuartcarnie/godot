@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  lightmap_raycaster_embree.h                                           */
+/*  csharp_editor_language.h                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,50 +30,28 @@
 
 #pragma once
 
-#ifdef TOOLS_ENABLED
+#include "core/object/editor_language.h"
 
-#include "core/io/image.h"
-#include "core/object/object.h"
-#include "scene/3d/lightmapper.h"
-
-#include <embree4/rtcore.h>
-
-class LightmapRaycasterEmbree : public LightmapRaycaster {
-	GDCLASS(LightmapRaycasterEmbree, LightmapRaycaster);
-
-private:
-	struct AlphaTextureData {
-		Vector<uint8_t> data;
-		Vector2i size;
-
-		uint8_t sample(float u, float v) const;
-	};
-
-	RTCDevice embree_device;
-	RTCScene embree_scene;
-
-	static void filter_function(const struct RTCFilterFunctionNArguments *p_args);
-
-	HashMap<unsigned int, AlphaTextureData> alpha_textures;
-	HashSet<int> filter_meshes;
+class CSharpEditorLanguage final : public EditorLanguage {
+	static CSharpEditorLanguage *singleton;
 
 public:
-	virtual bool intersect(Ray &p_ray) override;
+	_FORCE_INLINE_ static CSharpEditorLanguage *get_singleton() { return singleton; }
 
-	virtual void intersect(Vector<Ray> &r_rays) override;
+	virtual const Vector<String> get_reserved_words() const override;
+	virtual bool is_control_flow_keyword(const String &p_keyword) const override;
+	virtual const Vector<String> get_comment_delimiters() const override;
+	virtual const Vector<String> get_doc_comment_delimiters() const override;
+	virtual const Vector<String> get_string_delimiters() const override;
+	virtual NameCasing get_preferred_file_name_casing() const override;
 
-	virtual void add_mesh(const Vector<Vector3> &p_vertices, const Vector<Vector3> &p_normals, const Vector<Vector2> &p_uv2s, unsigned int p_id) override;
-	virtual void set_mesh_alpha_texture(Ref<Image> p_alpha_texture, unsigned int p_id) override;
-	virtual void commit() override;
-
-	virtual void set_mesh_filter(const HashSet<int> &p_mesh_ids) override;
-	virtual void clear_mesh_filter() override;
-
-	static Ref<LightmapRaycaster> create_embree_raycaster();
-	static void make_default_raycaster();
-
-	LightmapRaycasterEmbree();
-	~LightmapRaycasterEmbree();
+	CSharpEditorLanguage() {
+		ERR_FAIL_COND(singleton != nullptr);
+		singleton = this;
+	}
+	~CSharpEditorLanguage() {
+		if (singleton == this) {
+			singleton = nullptr;
+		}
+	}
 };
-
-#endif // TOOLS_ENABLED
