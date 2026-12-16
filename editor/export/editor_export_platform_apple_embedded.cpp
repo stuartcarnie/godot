@@ -39,13 +39,13 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
-#include "editor/export/keychain.h"
+#include "editor/export/keychain/keychain.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "main/main.h"
 #include "servers/display/display_server.h"
 
-#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
+#include "modules/modules_enabled.gen.h" // For mono.
 #include "modules/svg/image_loader_svg.h"
 
 #ifdef MACOS_ENABLED
@@ -1930,8 +1930,8 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 
 	print_line("Unzipping...");
 	Ref<FileAccess> io_fa;
-	zlib_filefunc_def io = zipio_create_io(&io_fa);
-	unzFile src_pkg_zip = unzOpen2(src_pkg_name.utf8().get_data(), &io);
+	zlib_filefunc64_def io = zipio_create_io(&io_fa);
+	unzFile src_pkg_zip = unzOpen2_64(src_pkg_name.utf8().get_data(), &io);
 	if (!src_pkg_zip) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("Could not open export template (not a zip file?): \"%s\".", src_pkg_name));
 		return ERR_CANT_OPEN;
@@ -1942,9 +1942,9 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 	{
 		int scan_ret = unzGoToFirstFile(src_pkg_zip);
 		while (scan_ret == UNZ_OK) {
-			unz_file_info scan_info;
+			unz_file_info64 scan_info;
 			char scan_fname[ZIP_FNAME_MAX];
-			if (unzGetCurrentFileInfo(src_pkg_zip, &scan_info, scan_fname, ZIP_FNAME_MAX, nullptr, 0, nullptr, 0) != UNZ_OK) {
+			if (unzGetCurrentFileInfo64(src_pkg_zip, &scan_info, scan_fname, ZIP_FNAME_MAX, nullptr, 0, nullptr, 0) != UNZ_OK) {
 				break;
 			}
 			if (String::utf8(scan_fname).begins_with("AccessKit.xcframework/")) {
@@ -1994,9 +1994,9 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 #endif
 
 		//get filename
-		unz_file_info info;
+		unz_file_info64 info;
 		char fname[16384];
-		ret = unzGetCurrentFileInfo(src_pkg_zip, &info, fname, 16384, nullptr, 0, nullptr, 0);
+		ret = unzGetCurrentFileInfo64(src_pkg_zip, &info, fname, 16384, nullptr, 0, nullptr, 0);
 		if (ret != UNZ_OK) {
 			break;
 		}
@@ -2623,7 +2623,13 @@ String EditorExportPlatformAppleEmbedded::get_option_label(int p_index) const {
 String EditorExportPlatformAppleEmbedded::get_option_tooltip(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, devices.size(), "");
 	MutexLock lock(device_lock);
-	return "UUID: " + devices[p_index].id;
+	String s = "UUID: " + devices[p_index].id + "\n";
+	if (devices[p_index].wifi) {
+		s += "Connection: network\n";
+	} else {
+		s += "Connection: wired\n";
+	}
+	return s;
 }
 
 bool EditorExportPlatformAppleEmbedded::is_package_name_valid(const String &p_package, String *r_error) const {
@@ -2698,6 +2704,7 @@ void EditorExportPlatformAppleEmbedded::_check_for_changes_poll_thread(void *ud)
 
 		// Check for devices updates.
 		Vector<Device> ldevices;
+		// Enum devices (via Xcode).
 		if (ea->has_runnable_preset.is_set() && _check_xcode_install() && (FileAccess::exists("/usr/bin/xcrun") || FileAccess::exists("/bin/xcrun"))) {
 			String devices_json;
 			List<String> args;
@@ -2730,7 +2737,7 @@ void EditorExportPlatformAppleEmbedded::_check_for_changes_poll_thread(void *ud)
 						if (dev_props.has("developerModeStatus") && conn_props.has("pairingState") && conn_props.has("transportType") && conn_props["pairingState"] == "paired" && dev_props["developerModeStatus"] == "enabled") {
 							Device nd;
 							nd.id = device_info["identifier"];
-							nd.name = dev_props.get("name", "").operator String() + " (devicectl, " + ((conn_props.get("transportType", "") == "localNetwork") ? "network" : "wired") + ")";
+							nd.name = dev_props.get("name", "");
 							nd.wifi = conn_props.get("transportType", "") == "localNetwork";
 							ldevices.push_back(nd);
 						}
@@ -2985,6 +2992,7 @@ Error EditorExportPlatformAppleEmbedded::run(const Ref<EditorExportPreset> &p_pr
 		cmd_args_list.push_back("--debug-navigation");
 	}
 
+	// Deploy and run on real device (via Xcode).
 	if (ep.step("Installing to device...", 3)) {
 		CLEANUP_AND_RETURN(ERR_SKIP);
 	} else {

@@ -326,6 +326,7 @@ void EditorAssetLibraryItemDescription::set_image(const String &p_asset_id, int 
 				float button_texture_height = button->get_size().height - button->get_theme_stylebox(CoreStringName(normal), SNAME("Button"))->get_minimum_size().height;
 				float scale_ratio = button_texture_height / p_image->get_height();
 				button->set_custom_minimum_size(Size2(p_image->get_width() * scale_ratio, 0));
+				button->set_texture_filter(CanvasItem::TEXTURE_FILTER_LINEAR_WITH_MIPMAPS);
 
 				if (preview_images[i].is_video) {
 					Ref<Image> overlay = previews->get_editor_theme_icon(SNAME("PlayOverlay"))->get_image();
@@ -370,6 +371,9 @@ void EditorAssetLibraryItemDescription::_notification(int p_what) {
 			next_preview->set_button_icon(get_editor_theme_icon(SNAME("Forward")));
 			previews_bg->add_theme_style_override(SceneStringName(panel), previews->get_theme_stylebox(CoreStringName(normal), SNAME("TextEdit")));
 			zoom_button->set_button_icon(get_editor_theme_icon(SNAME("DistractionFree")));
+			Color c = get_theme_color(SceneStringName(font_color), SNAME("Label"));
+			c.a *= 0.25;
+			description->update_image(SNAME("rich_text_label_hr_key"), RichTextLabel::ImageUpdateMask::UPDATE_COLOR, nullptr, 0, 0, c);
 
 			Ref<StyleBox> sb = get_theme_stylebox(CoreStringName(normal), SNAME("OptionButton"));
 			Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("OptionButton"));
@@ -530,7 +534,10 @@ void EditorAssetLibraryItemDescription::configure(const String &p_title, const S
 	description->append_text(p_description);
 
 	if (!p_tags.is_empty()) {
-		description->append_text("\n[b]" + TTR("Tags:") + "[/b]");
+		Color c = get_theme_color(SceneStringName(font_color), SNAME("Label"));
+		c.a *= 0.25;
+		description->append_text("\n[hr color=" + c.to_html() + "]\n");
+		description->append_text("[b]" + TTR("Tags:") + "[/b]");
 		for (const KeyValue<String, String> &KV : p_tags) {
 			description->add_text(" ");
 			description->push_meta("#" + KV.value);
@@ -746,6 +753,7 @@ EditorAssetLibraryItemDescription::EditorAssetLibraryItemDescription() {
 	preview->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
 	preview->set_custom_minimum_size(Size2(640, 345) * EDSCALE);
 	preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	preview->set_texture_filter(CanvasItem::TEXTURE_FILTER_LINEAR_WITH_MIPMAPS);
 	previews_hbox->add_child(preview);
 
 	MarginContainer *mc = memnew(MarginContainer);
@@ -1364,6 +1372,10 @@ void EditorAssetLibrary::_image_update(void *p_image_queue) {
 		}
 		if (scale_ratio < 1) {
 			image->resize(image->get_width() * scale_ratio * EDSCALE, image->get_height() * scale_ratio * EDSCALE, Image::INTERPOLATE_LANCZOS);
+		}
+
+		if (iq->image_type == IMAGE_QUEUE_SCREENSHOT) {
+			image->generate_mipmaps();
 		}
 
 		iq->texture = ImageTexture::create_from_image(image);

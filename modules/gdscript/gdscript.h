@@ -157,6 +157,8 @@ private:
 #endif
 
 	GDScriptFunction *initializer = nullptr; // Direct pointer to `new()`/`_init()` member function, faster to locate.
+	GDScriptFunction *_get_function = nullptr; // Direct pointer to `_get()`.
+	GDScriptFunction *_set_function = nullptr; // Direct pointer to `_set()`.
 
 	GDScriptFunction *implicit_initializer = nullptr; // `@implicit_new()` special function.
 	GDScriptFunction *implicit_ready = nullptr; // `@implicit_ready()` special function.
@@ -462,8 +464,10 @@ class GDScriptLanguage : public ScriptLanguage {
 #endif
 
 public:
+#ifdef DEBUG_ENABLED
 	bool debug_break(const String &p_error, bool p_allow_continue = true);
 	bool debug_break_parse(const String &p_file, int p_line, const String &p_error);
+#endif
 
 	_FORCE_INLINE_ void enter_function(CallLevel *call_level, GDScriptInstance *p_instance, GDScriptFunction *p_function, Variant *p_stack, int *p_line) {
 		if (!track_call_stack) {

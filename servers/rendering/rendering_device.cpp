@@ -45,7 +45,7 @@
 #include "servers/rendering/shader_include_db.h"
 #include "zstd/common/compiler.h"
 
-#include "modules/modules_enabled.gen.h"
+#include "modules/modules_enabled.gen.h" // For glslang.
 
 #ifdef MODULE_GLSLANG_ENABLED
 #include "modules/glslang/shader_compile.h"
@@ -6002,7 +6002,7 @@ void RenderingDevice::draw_list_bind_vertex_buffers_format(DrawListID p_list, Ve
 
 	FixedVector<RDG::ResourceTracker *, 32> draw_trackers;
 
-#if DEBUG_ENABLED
+#ifdef DEBUG_ENABLED
 	uint32_t max_instances_allowed = 0xFFFFFFFF;
 #endif
 
@@ -6019,7 +6019,7 @@ void RenderingDevice::draw_list_bind_vertex_buffers_format(DrawListID p_list, Ve
 
 		_check_transfer_worker_buffer(buffer);
 
-#if DEBUG_ENABLED
+#ifdef DEBUG_ENABLED
 		uint64_t binding_offset = offsets_span[i];
 		ERR_FAIL_COND_MSG(binding_offset > buffer->size, "Vertex buffer offset for attachment (" + itos(i) + ") exceeds buffer size.");
 
