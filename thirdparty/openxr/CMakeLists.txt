@@ -24,7 +24,6 @@ target_sources(openxr PRIVATE
         src/common/object_info.h
         src/common/platform_exports.h
         src/common/platform_utils.hpp
-        src/common/stdfs_conditions.h
         src/common/unique_asset.h
         src/common/vulkan_debug_object_namer.hpp
         src/common/xr_dependencies.h

@@ -23,6 +23,8 @@ target_sources(core PRIVATE
         method_info.h
         object.cpp
         object.h
+        object_gdtype.cpp
+        object_gdtype.h
         object_id.h
         property_info.cpp
         property_info.h

@@ -1,3 +1,4 @@
+add_subdirectory(keychain)
 add_subdirectory(shader_baker)
 
 # [[[cog
@@ -32,8 +33,6 @@ target_sources(editor PRIVATE
         export_template_manager.cpp
         export_template_manager.h
         gdextension_export_plugin.h
-        keychain.h
-        keychain.mm
         lipo.cpp
         lipo.h
         macho.cpp
