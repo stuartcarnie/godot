@@ -1548,6 +1548,25 @@ void AnimationTimelineEdit::_notification(int p_what) {
 							time_max = end;
 						}
 					}
+
+					// If the bezier editor is enabled, check for the handles to make sure they are included in the time_min and time_max to make editing them possible
+					if (editor->bezier_mc->is_visible() && animation->track_get_type(i) == Animation::TYPE_BEZIER) {
+						for (int j = 0; j < animation->track_get_key_count(i); j++) {
+							Vector2 left_handle = animation->bezier_track_get_key_in_handle(i, j);
+							Vector2 right_handle = animation->bezier_track_get_key_out_handle(i, j);
+							float key_time = animation->track_get_key_time(i, j);
+
+							float left_handle_time = key_time + left_handle.x;
+							if (left_handle_time < time_min) {
+								time_min = left_handle_time;
+							}
+
+							float right_handle_time = key_time + right_handle.x;
+							if (right_handle_time > time_max) {
+								time_max = right_handle_time;
+							}
+						}
+					}
 				}
 
 				PackedStringArray markers = animation->get_marker_names();
@@ -9753,6 +9772,8 @@ void AnimationMarkerEdit::_insert_marker(float p_ofs) {
 	}
 
 	marker_insert_new_name->set_text(base);
+	marker_insert_new_name->select_all();
+	marker_insert_new_name->grab_focus();
 	_marker_insert_new_name_changed(base);
 	marker_insert_ofs = p_ofs;
 }
@@ -9761,6 +9782,8 @@ void AnimationMarkerEdit::_rename_marker(const StringName &p_name) {
 	marker_rename_confirm->popup_centered(Size2i(200, 0) * EDSCALE);
 	marker_rename_prev_name = p_name;
 	marker_rename_new_name->set_text(p_name);
+	marker_rename_new_name->select_all();
+	marker_rename_new_name->grab_focus();
 }
 
 void AnimationMarkerEdit::_marker_insert_confirmed() {
