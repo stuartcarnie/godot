@@ -15,6 +15,8 @@ target_sources(editor PRIVATE
         project_list.h
         project_manager.cpp
         project_manager.h
+        project_operations.cpp
+        project_operations.h
         project_tag.cpp
         project_tag.h
         quick_settings_dialog.cpp
