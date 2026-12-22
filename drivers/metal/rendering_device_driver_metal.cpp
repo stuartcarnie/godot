@@ -581,18 +581,59 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
 }
 
 void RenderingDeviceDriverMetal::_add_resident_allocation(MTL::Allocation *p_allocation) {
-	if (main_residency_set) {
-		MutexLock lock(imported_textures_mutex);
-		main_residency_set->addAllocation(p_allocation);
-		main_residency_set->commit();
+	if (!main_residency_set) {
+		return;
 	}
+	MutexLock lock(residency_mutex);
+	pending_residency_changes.push_back({ NS::RetainPtr(p_allocation), true });
 }
 
 void RenderingDeviceDriverMetal::_remove_resident_allocation(MTL::Allocation *p_allocation) {
-	if (main_residency_set) {
-		MutexLock lock(imported_textures_mutex);
-		main_residency_set->removeAllocation(p_allocation);
-		main_residency_set->commit();
+	if (!main_residency_set) {
+		return;
+	}
+	MutexLock lock(residency_mutex);
+	pending_residency_changes.push_back({ NS::RetainPtr(p_allocation), false });
+}
+
+void RenderingDeviceDriverMetal::update_residency() {
+	MTL::ResidencySet *mrs = main_residency_set.get();
+	if (mrs == nullptr) {
+		return;
+	}
+	// Other threads create and free textures, and transfer workers submit.
+	MutexLock lock(residency_mutex);
+
+	bool changed = !pending_residency_changes.is_empty();
+	for (const ResidencyChange &change : pending_residency_changes) {
+		if (change.add) {
+			mrs->addAllocation(change.allocation.get());
+		} else {
+			mrs->removeAllocation(change.allocation.get());
+		}
+	}
+	pending_residency_changes.clear();
+
+	if (allocator->get_heap_generation() != resident_heap_generation) {
+		LocalVector<MTL::Heap *> heaps;
+		resident_heap_generation = allocator->get_heaps(heaps);
+		for (MTL::Heap *heap : heaps) {
+			if (resident_heaps.find(heap) < 0) {
+				mrs->addAllocation(heap);
+				changed = true;
+			}
+		}
+		for (MTL::Heap *heap : resident_heaps) {
+			if (heaps.find(heap) < 0) {
+				mrs->removeAllocation(heap);
+				changed = true;
+			}
+		}
+		resident_heaps = heaps;
+	}
+
+	if (changed) {
+		mrs->commit();
 	}
 }
 
@@ -2706,6 +2747,19 @@ void RenderingDeviceDriverMetal::_copy_queue_copy_to_buffer(Span<uint8_t> p_src_
 	_copy_queue_buffer_consume(p_src_data.size());
 }
 
+void RenderingDeviceDriverMetal::_check_command_buffer(MTL::CommandBuffer *p_cb) {
+	NS::Error *error = p_cb->error();
+	if (error == nullptr) {
+		return;
+	}
+	ERR_PRINT(vformat("Metal command buffer failed (code %d): %s", (int64_t)error->code(), error->localizedDescription()->utf8String()));
+	command_buffer_failed.set();
+}
+
+void RenderingDeviceDriverMetal::_crash_if_command_buffer_failed() {
+	CRASH_COND_MSG(command_buffer_failed.is_set(), "A Metal command buffer failed. This could be due to a driver issue, a hardware issue, or the system resetting the GPU because it was unresponsive for too long.");
+}
+
 void RenderingDeviceDriverMetal::_copy_queue_flush() {
 	if (!copy_queue_blit_encoder) {
 		return;
@@ -2715,6 +2769,8 @@ void RenderingDeviceDriverMetal::_copy_queue_flush() {
 	copy_queue_blit_encoder.reset();
 	copy_queue_command_buffer.get()->commit();
 	copy_queue_command_buffer.get()->waitUntilCompleted();
+	_check_command_buffer(copy_queue_command_buffer.get());
+	_crash_if_command_buffer_failed();
 	copy_queue_command_buffer.reset();
 	copy_queue_buffer_offset = 0;
 }

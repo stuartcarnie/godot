@@ -317,14 +317,16 @@ private:
 	/// Allocates from the ring buffer for dynamic argument buffers.
 	Alloc allocate_arg_buffer(uint32_t p_size);
 
-	// Heaps made resident on this command buffer's encoders (barriers mode only).
+	// Heaps declared on this command buffer's encoders (barriers mode without a residency set).
 	LocalVector<MTL::Heap *> _resident_heaps;
 	uint64_t _resident_heaps_generation = 0;
+	// The driver creates its residency set, if any, before any command buffer.
+	bool _has_residency_set = false;
 
-	/// Returns false when the driver has no residency set, and encoders must declare resources.
-	bool _update_residency_set();
-	void _encode_residency(MTL::RenderCommandEncoder *p_enc);
-	void _encode_residency(MTL::ComputeCommandEncoder *p_enc);
+	/// Declares the allocator's heaps and the imported textures on an encoder.
+	/// Does nothing when a residency set or the ResourceTracker covers them.
+	void _use_heaps(MTL::RenderCommandEncoder *p_enc);
+	void _use_heaps(MTL::ComputeCommandEncoder *p_enc);
 
 #pragma mark - Synchronization
 

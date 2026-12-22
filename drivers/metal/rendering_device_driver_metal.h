@@ -148,6 +148,16 @@ protected:
 
 	void _copy_queue_copy_to_buffer(Span<uint8_t> p_src_data, MTL::Buffer *p_dst_buffer, uint64_t p_dst_offset = 0);
 	void _copy_queue_flush();
+
+	SafeFlag command_buffer_failed;
+
+	/// Logs the error of a completed command buffer that failed, and records the failure.
+	/// Metal calls completion handlers on its own thread, so this does not crash.
+	// TODO: Metal 4 does not report failed commits. Use MTL4::CommitOptions::addFeedbackHandler.
+	void _check_command_buffer(MTL::CommandBuffer *p_cb);
+	/// Crashes if a command buffer failed. Its work is lost, so the contents of the resources
+	/// it wrote are undefined and later frames would be corrupt.
+	void _crash_if_command_buffer_failed();
 	Error _copy_queue_initialize();
 
 	NS::SharedPtr<MTL::CaptureScope> device_scope;
@@ -160,10 +170,22 @@ protected:
 	virtual void add_residency_set_to_main_queue(MTL::ResidencySet *p_set) = 0;
 	virtual void remove_residency_set_to_main_queue(MTL::ResidencySet *p_set) = 0;
 	NS::SharedPtr<MTL::ResidencySet> main_residency_set;
-	/// Adds or removes an allocation that needs its own entry in `main_residency_set`:
+	/// Generation of `allocator`'s heap set last synced to `main_residency_set`.
+	uint64_t resident_heap_generation = 0;
+	/// Heaps currently added to `main_residency_set`, as of `resident_heap_generation`.
+	LocalVector<MTL::Heap *> resident_heaps;
+	/// Guards the pending list and `main_residency_set`, which is not thread-safe.
+	Mutex residency_mutex;
+	struct ResidencyChange {
+		NS::SharedPtr<MTL::Allocation> allocation;
+		bool add = false;
+	};
+	/// Changes to apply to `main_residency_set` at the next `update_residency`, in the order made.
+	LocalVector<ResidencyChange> pending_residency_changes;
+	/// Queues an allocation that needs its own entry in `main_residency_set`:
 	/// a texture view, a render target or an imported texture.
-	virtual void _add_resident_allocation(MTL::Allocation *p_allocation);
-	virtual void _remove_resident_allocation(MTL::Allocation *p_allocation);
+	void _add_resident_allocation(MTL::Allocation *p_allocation);
+	void _remove_resident_allocation(MTL::Allocation *p_allocation);
 	GODOT_CLANG_WARNING_POP
 
 	SyncMode sync_mode = Barriers;
@@ -172,8 +194,8 @@ protected:
 	MDLevelFences main_level_fences;
 	MTL::ResourceOptions base_hazard_tracking = MTL::ResourceHazardTrackingModeTracked;
 
-	/// Textures imported via texture_create_from_extension. They are not heap-backed,
-	/// so barriers mode must make them resident explicitly at encoder creation time.
+	/// Textures imported via texture_create_from_extension. They are not heap-backed, so
+	/// without a residency set, barriers mode declares them at encoder creation time.
 	Mutex imported_textures_mutex;
 	LocalVector<MTL::Texture *> imported_textures;
 
@@ -181,6 +203,10 @@ public:
 	/// True when a residency set on the command queue makes resources available to shaders,
 	/// so that encoders don't have to declare them.
 	bool has_residency_set() const { return main_residency_set.get() != nullptr; }
+	/// The only place that changes and commits `main_residency_set`. Applies the pending
+	/// changes, then syncs the set with the allocator's heaps if its heap generation changed.
+	/// Does nothing without a residency set.
+	void update_residency();
 
 	void encode_imported_resources(MTL::RenderCommandEncoder *p_enc);
 	void encode_imported_resources(MTL::ComputeCommandEncoder *p_enc);

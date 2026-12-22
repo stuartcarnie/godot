@@ -48,27 +48,12 @@ class API_AVAILABLE(macos(26.0), ios(26.0), tvos(26.0), visionos(26.0)) Renderin
 	NS::SharedPtr<MTL4::CommandQueue> transfer_queue;
 	NS::SharedPtr<MTL4::Compiler> compiler;
 
-	/// Generation of `allocator`'s heap set last synced to `main_residency_set`.
-	uint64_t resident_heap_generation = 0;
-	/// Heaps currently added to `main_residency_set`, as of `resident_heap_generation`.
-	LocalVector<MTL::Heap *> resident_heaps;
-	/// Guards the pending lists and `main_residency_set`, which is not thread-safe.
-	Mutex residency_mutex;
-	/// Allocations to add to, or remove from, `main_residency_set` at the next `_update_residency`.
-	LocalVector<NS::SharedPtr<MTL::Allocation>> pending_resident_adds;
-	LocalVector<NS::SharedPtr<MTL::Allocation>> pending_resident_removes;
-	/// The only place that changes and commits `main_residency_set`. Applies the pending
-	/// lists, then syncs the set with the allocator's heaps if its heap generation changed.
-	void _update_residency();
-
 protected:
 	Error _create_device() override;
 	void _resolve_sync_mode() override;
 	MTL::CommandQueue *get_command_queue() const override { return reinterpret_cast<MTL::CommandQueue *>(device_queue.get()); }
 	void add_residency_set_to_main_queue(MTL::ResidencySet *p_set) override;
 	void remove_residency_set_to_main_queue(MTL::ResidencySet *p_set) override;
-	void _add_resident_allocation(MTL::Allocation *p_allocation) override;
-	void _remove_resident_allocation(MTL::Allocation *p_allocation) override;
 
 public:
 	Error initialize(uint32_t p_device_index, uint32_t p_frame_count) override;

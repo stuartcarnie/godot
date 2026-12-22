@@ -65,23 +65,14 @@ MDCommandBuffer::MDCommandBuffer(MTL::CommandQueue *p_queue, ::RenderingDeviceDr
 	type = MDCommandBufferStateType::None;
 	sync_mode = device_driver->sync_mode;
 	_level_fences = p_level_fences;
+	_has_residency_set = device_driver->has_residency_set();
 }
 
-bool MDCommandBuffer::_update_residency_set() {
-	if (!device_driver->has_residency_set()) {
-		return false;
-	}
-	GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wunguarded-availability")
-	static_cast<MTL3::RenderingDeviceDriverMetal *>(device_driver)->update_heap_residency();
-	GODOT_CLANG_WARNING_POP
-	return true;
-}
-
-void MDCommandBuffer::_encode_residency(MTL::RenderCommandEncoder *p_enc) {
+void MDCommandBuffer::_use_heaps(MTL::RenderCommandEncoder *p_enc) {
 	if (sync_mode == RDM::SyncMode::HazardTracking) {
 		return; // ResourceTracker handles residency + hazards.
 	}
-	if (_update_residency_set()) {
+	if (_has_residency_set) {
 		return;
 	}
 	MetalAllocator *alloc = device_driver->get_allocator();
@@ -93,11 +84,11 @@ void MDCommandBuffer::_encode_residency(MTL::RenderCommandEncoder *p_enc) {
 	device_driver->encode_imported_resources(p_enc);
 }
 
-void MDCommandBuffer::_encode_residency(MTL::ComputeCommandEncoder *p_enc) {
+void MDCommandBuffer::_use_heaps(MTL::ComputeCommandEncoder *p_enc) {
 	if (sync_mode == RDM::SyncMode::HazardTracking) {
 		return;
 	}
-	if (_update_residency_set()) {
+	if (_has_residency_set) {
 		return;
 	}
 	MetalAllocator *alloc = device_driver->get_allocator();
@@ -192,6 +183,11 @@ void MDCommandBuffer::end_label() {
 	label_stack.remove_at(label_stack.size() - 1);
 	if (entry.stale) {
 		return;
+	}
+	if (entry.type == MDCommandBufferStateType::None && type == MDCommandBufferStateType::Compute) {
+		// The group belongs to the command buffer and began before the compute encoder
+		// that compute_end_pass() left open, so end the encoder first.
+		_end_compute_dispatch();
 	}
 	switch (entry.type) {
 		case MDCommandBufferStateType::None:
@@ -399,7 +395,7 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 			render.encoder = NS::RetainPtr(command_buffer()->renderCommandEncoder(render.desc.get()));
 			render.clear_arg_buffer_cache();
 			render.encoder_raster = MDRenderPipeline::RasterState();
-			_encode_residency(render.encoder.get());
+			_use_heaps(render.encoder.get());
 			_fence_wait(render.encoder.get());
 		}
 
@@ -914,7 +910,7 @@ MTL::RenderCommandEncoder *MDCommandBuffer::get_new_render_encoder_with_descript
 	}
 
 	MTL::RenderCommandEncoder *enc = command_buffer()->renderCommandEncoder(p_desc);
-	_encode_residency(enc);
+	_use_heaps(enc);
 	_fence_wait(enc);
 	return enc;
 }
@@ -1393,7 +1389,7 @@ void MDCommandBuffer::render_next_subpass() {
 		render.encoder = NS::RetainPtr(command_buffer()->renderCommandEncoder(desc.get()));
 		render.clear_arg_buffer_cache();
 		render.encoder_raster = MDRenderPipeline::RasterState();
-		_encode_residency(render.encoder.get());
+		_use_heaps(render.encoder.get());
 		_fence_wait(render.encoder.get());
 
 		if (!render.is_rendering_entire_area) {
@@ -1618,22 +1614,31 @@ void MDCommandBuffer::compute_begin_pass() {
 	type = MDCommandBufferStateType::Compute;
 	if (!compute.encoder) {
 		compute.encoder = NS::RetainPtr(command_buffer()->computeCommandEncoder(MTL::DispatchTypeConcurrent));
-		_encode_residency(compute.encoder.get());
+		_use_heaps(compute.encoder.get());
 		_fence_wait(compute.encoder.get());
 	}
 }
 
 void MDCommandBuffer::compute_end_pass() {
-	if (type == MDCommandBufferStateType::Compute) {
-		_end_compute_dispatch();
+	if (type != MDCommandBufferStateType::Compute) {
+		return;
 	}
+	if (_level_fences) {
+		// Keep the encoder open, so that the next compute list in this level shares it.
+		// Lists in a level do not depend on each other, and one fence wait and update
+		// covers them all. An encoder per list, each with its own fence calls, stops
+		// the GPU driver from merging them into one pass.
+		// The encoder ends when another encoder type starts or the level ends.
+		return;
+	}
+	_end_compute_dispatch();
 }
 
 void MDCommandBuffer::_compute_set_dirty_state() {
 	if (compute.dirty.has_flag(ComputeState::DIRTY_PIPELINE)) {
 		if (!compute.encoder) {
 			compute.encoder = NS::RetainPtr(command_buffer()->computeCommandEncoder(MTL::DispatchTypeConcurrent));
-			_encode_residency(compute.encoder.get());
+			_use_heaps(compute.encoder.get());
 			_fence_wait(compute.encoder.get());
 		}
 		compute.encoder->setComputePipelineState(compute.pipeline->state.get());

@@ -1357,15 +1357,11 @@ void MDCommandBuffer::compute_begin_pass() {
 }
 
 void MDCommandBuffer::compute_end_pass() {
-	if (type != MDCommandBufferStateType::Compute) {
-		return;
-	}
 	// Commands in one graph level are independent and a Metal 4 compute pass
 	// runs them concurrently anyway, so the encoder stays open for the next
 	// list or transfer. command_group_end closes it at the level boundary.
-	compute.reset_bindings();
-	push_constant_binding = MetalPushConstantBinding();
-	push_constant_data_len = 0;
+	// The bindings are kept too, so a list with the same pipeline or uniform
+	// sets as the one before it does not bind them again.
 }
 
 void MDCommandBuffer::_compute_set_dirty_state() {

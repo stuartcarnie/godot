@@ -79,9 +79,7 @@ Error RenderingDeviceDriverMetal::Fence::wait(uint32_t p_timeout_ms) {
 RenderingDeviceDriverMetal::RenderingDeviceDriverMetal(RenderingContextDriverMetal *p_context_driver) :
 		::RenderingDeviceDriverMetal(p_context_driver) {
 	error_handler = Block_copy(^(MTL::CommandBuffer *p_cb) {
-		if (NS::Error *error = p_cb->error()) {
-			ERR_PRINT(vformat("Metal command buffer failed (code %d): %s", (int64_t)error->code(), error->localizedDescription()->utf8String()));
-		}
+		_check_command_buffer(p_cb);
 	});
 }
 
@@ -117,7 +115,7 @@ void RenderingDeviceDriverMetal::_resolve_sync_mode() {
 		}
 		// Shaders reach most resources through argument buffers, so Metal has to be told which
 		// ones a pass uses. A residency set on the queue does that once for all command buffers.
-		// Where it is not available, every encoder declares them (MDCommandBuffer::_encode_residency).
+		// Where it is not available, every encoder declares them (MDCommandBuffer::_use_heaps).
 		if (__builtin_available(macOS 15.0, iOS 18.0, tvOS 18.0, visionOS 2.0, *)) {
 			if (device->supportsFamily(MTL::GPUFamilyApple6)) {
 				NS::SharedPtr<MTL::ResidencySetDescriptor> desc = NS::TransferPtr(MTL::ResidencySetDescriptor::alloc()->init());
@@ -142,28 +140,6 @@ Error RenderingDeviceDriverMetal::initialize(uint32_t p_device_index, uint32_t p
 }
 
 #pragma mark - Residency
-
-void RenderingDeviceDriverMetal::update_heap_residency() {
-	// Residency sets are not thread-safe. This mutex also guards the textures in the set.
-	MutexLock lock(imported_textures_mutex);
-	if (allocator->get_heap_generation() == resident_heaps_generation) {
-		return;
-	}
-	LocalVector<MTL::Heap *> heaps;
-	resident_heaps_generation = allocator->get_heaps(heaps);
-	for (MTL::Heap *heap : heaps) {
-		if (resident_heaps.find(heap) < 0) {
-			main_residency_set->addAllocation(heap);
-		}
-	}
-	for (MTL::Heap *heap : resident_heaps) {
-		if (heaps.find(heap) < 0) {
-			main_residency_set->removeAllocation(heap);
-		}
-	}
-	main_residency_set->commit();
-	resident_heaps = heaps;
-}
 
 void RenderingDeviceDriverMetal::add_residency_set_to_main_queue(MTL::ResidencySet *p_set) {
 }
@@ -300,6 +276,9 @@ Error RenderingDeviceDriverMetal::_execute_and_present(CommandQueueID p_cmd_queu
 }
 
 Error RenderingDeviceDriverMetal::command_queue_execute_and_present(CommandQueueID p_cmd_queue, VectorView<SemaphoreID> p_wait_sem, VectorView<CommandBufferID> p_cmd_buffers, VectorView<SemaphoreID> p_cmd_sem, FenceID p_cmd_fence, VectorView<SwapChainID> p_swap_chains) {
+	_crash_if_command_buffer_failed();
+	update_residency();
+
 	Error res;
 	if (sync_mode != HazardTracking) {
 		res = _execute_and_present_barriers(p_cmd_queue, p_wait_sem, p_cmd_buffers, p_cmd_sem, p_cmd_fence, p_swap_chains);
