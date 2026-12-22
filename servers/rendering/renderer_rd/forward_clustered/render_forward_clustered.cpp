@@ -1976,7 +1976,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		}
 
 		if (GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/contact_shadow/enabled")) {
-			using_sscs = true;
+			// Only enable SSCS if at least one light actually uses contact shadows.
+			for (int i = 0; i < p_render_data->render_shadow_count; i++) {
+				RID base = light_storage->light_instance_get_base_light(p_render_data->render_shadows[i].light);
+				if (p_render_data->render_shadows[i].pass == 0 && light_storage->light_get_type(base) == RSE::LIGHT_DIRECTIONAL && light_storage->light_get_allow_contact_shadows(base)) {
+					using_sscs = true;
+					break;
+				}
+			}
 		}
 
 		if (p_render_data->scene_data->view_count > 1) {
@@ -2025,7 +2032,6 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 					using_sdfgi ||
 					environment_get_ssao_enabled(p_render_data->environment) ||
 					using_ssil ||
-					using_sscs ||
 					ce_needs_normal_roughness ||
 					get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_NORMAL_BUFFER ||
 					scene_state.used_normal_texture) {
@@ -2224,7 +2230,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			_post_prepass_render(p_render_data, using_sdfgi || using_voxelgi);
 		}
 
-		bool finish_depth = using_ssao || using_ssil || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth;
+		bool finish_depth = using_ssao || using_ssil || using_sscs || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth;
 		{
 			RD::DrawCommandLabel depth_prepass_label = RD::get_singleton()->draw_command_label("Render Depth Pre-Pass");
 

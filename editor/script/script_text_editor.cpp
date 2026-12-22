@@ -57,7 +57,6 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/grid_container.h"
-#include "scene/gui/menu_button.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/split_container.h"
 #include "scene/main/scene_tree.h"
@@ -138,8 +137,8 @@ ConnectionInfoDialog::ConnectionInfoDialog() {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void ScriptTextEditor::EditMenusScTE::EditMenusScTE::_update_breakpoint_list() {
-	EditMenusCEB::_update_breakpoint_list();
+void ScriptTextEditor::DocumentMenuHandlerScTE::_update_breakpoint_list() {
+	DocumentMenuHandlerCEB::_update_breakpoint_list();
 	breakpoints_menu->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_previous_breakpoint"), DEBUG_GOTO_PREV_BREAKPOINT);
 	breakpoints_menu->set_item_index(-1, 0);
 	breakpoints_menu->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_next_breakpoint"), DEBUG_GOTO_NEXT_BREAKPOINT);
@@ -150,20 +149,20 @@ void ScriptTextEditor::EditMenusScTE::EditMenusScTE::_update_breakpoint_list() {
 	breakpoints_menu->set_item_index(-1, 0);
 }
 
-ScriptTextEditor::EditMenusScTE::EditMenusScTE(DocumentEditorContainer *p_document_editor_container) : EditMenusCEB(p_document_editor_container, "Breakpoints") {
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/evaluate_selection"), EDIT_EVALUATE);
-	_popup_move_item(EDIT_DUPLICATE_LINES, edit_menu->get_popup());
-	goto_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_function"), SEARCH_LOCATE_FUNCTION);
-	_popup_move_item(SEARCH_GOTO_LINE, goto_menu->get_popup(), false);
-	goto_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_symbol"), LOOKUP_SYMBOL);
-	_popup_move_item(SEARCH_GOTO_LINE, goto_menu->get_popup());
+ScriptTextEditor::DocumentMenuHandlerScTE::DocumentMenuHandlerScTE(DocumentEditorContainer *p_document_editor_container) : DocumentMenuHandlerCEB(p_document_editor_container, "Breakpoints") {
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/evaluate_selection"), EDIT_EVALUATE);
+	_popup_move_item(EDIT_DUPLICATE_LINES, edit_menu_popup);
+	goto_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_function"), SEARCH_LOCATE_FUNCTION);
+	_popup_move_item(SEARCH_GOTO_LINE, goto_menu_popup, false);
+	goto_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_symbol"), LOOKUP_SYMBOL);
+	_popup_move_item(SEARCH_GOTO_LINE, goto_menu_popup);
 
 	edit_menu_fold->add_shortcut(ED_GET_SHORTCUT("script_text_editor/create_code_region"), EDIT_CREATE_CODE_REGION);
 	edit_menu_convert_indent->add_shortcut(ED_GET_SHORTCUT("script_text_editor/auto_indent"), EDIT_AUTO_INDENT);
 
-	search_menu->get_popup()->add_separator();
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/show_tooltip"), SHOW_TOOLTIP_AT_CARET);
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/contextual_help"), HELP_CONTEXTUAL);
+	search_menu_popup->add_separator();
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/show_tooltip"), SHOW_TOOLTIP_AT_CARET);
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/contextual_help"), HELP_CONTEXTUAL);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -279,9 +278,11 @@ void ScriptTextEditor::_load_theme_settings() {
 
 	Color updated_warning_underline_color = EDITOR_GET("text_editor/theme/highlighting/warning_underline_color");
 	Color updated_error_underline_color = EDITOR_GET("text_editor/theme/highlighting/error_underline_color");
+	float updated_unnecessary_code_opacity = EDITOR_GET("text_editor/theme/highlighting/unnecessary_code_opacity");
 
 	bool warning_underline_color_updated = updated_warning_underline_color != warning_underline_color;
 	bool error_underline_color_updated = updated_error_underline_color != error_underline_color;
+	bool unnecessary_code_opacity_updated = updated_unnecessary_code_opacity != unnecessary_code_opacity;
 
 	if (warning_underline_color_updated) {
 		text_edit->update_underline_color(warning_underline_color, updated_warning_underline_color);
@@ -291,6 +292,11 @@ void ScriptTextEditor::_load_theme_settings() {
 	if (error_underline_color_updated) {
 		text_edit->update_underline_color(error_underline_color, updated_error_underline_color);
 		error_underline_color = updated_error_underline_color;
+	}
+
+	if (unnecessary_code_opacity_updated) {
+		text_edit->update_fade_opacity(unnecessary_code_opacity, updated_unnecessary_code_opacity);
+		unnecessary_code_opacity = updated_unnecessary_code_opacity;
 	}
 
 	Ref<StyleBoxFlat> drag_info_sb = drag_info_label->get_theme_stylebox(CoreStringName(normal));
@@ -747,7 +753,7 @@ void ScriptTextEditor::_update_background_color() {
 		te->set_line_background_color(i, is_folded_code_region ? folded_code_region_color : Color(0, 0, 0, 0));
 	}
 
-	te->clear_underlines();
+	te->clear_effects();
 
 	if (te->get_line_count() <= 0 || Math::is_zero_approx(warning_line_color.a + warning_underline_color.a + marked_line_color.a + error_underline_color.a)) {
 		return;
@@ -770,6 +776,10 @@ void ScriptTextEditor::_update_background_color() {
 		}
 
 		int folded_line_header = te->get_folded_line_header(start_line);
+
+		if (diagnostic.code == "UNREACHABLE_CODE") {
+			te->add_fade_section(unnecessary_code_opacity, start_line, start_column, end_line, end_column);
+		}
 
 		switch (diagnostic.severity) {
 			case EditorLanguage::DiagnosticSeverity::ERROR: {

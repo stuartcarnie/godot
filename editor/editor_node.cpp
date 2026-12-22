@@ -135,6 +135,7 @@
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/scene/material_editor_plugin.h"
 #include "editor/scene/particle_process_material_editor_plugin.h"
+#include "editor/scene/sprite_frames_editor_plugin.h"
 #include "editor/script/editor_script.h"
 #include "editor/script/find_in_files.h"
 #include "editor/script/script_text_editor.h"
@@ -4293,16 +4294,16 @@ void EditorNode::_export_as_menu_option(int p_idx) {
 
 		file_export_lib->set_title(TTR("Export Mesh Library"));
 		file_export_lib->popup_file_dialog();
-	} else { // Custom menu options added by plugins
-		if (export_as_menu->get_item_submenu(p_idx).is_empty()) { // If not a submenu
+	} else { // Custom menu options added by plugins.
+		if (!export_as_menu->get_item_submenu_node(p_idx)) { // If not a submenu.
 			Callable callback = export_as_menu->get_item_metadata(p_idx);
 			Callable::CallError ce;
 			Variant result;
 			callback.callp(nullptr, 0, result, ce);
 
 			if (ce.error != Callable::CallError::CALL_OK) {
-				String err = Variant::get_callable_error_text(callback, nullptr, 0, ce);
-				ERR_PRINT("Error calling function from export_as menu: " + err);
+				const String err = Variant::get_callable_error_text(callback, nullptr, 0, ce);
+				ERR_PRINT(vformat("Error calling function from Export As... menu: %s.", err));
 			}
 		}
 	}
@@ -5856,11 +5857,7 @@ bool EditorNode::close_scene() {
 	if (tab_index == 0 && get_edited_scene() == nullptr && editor_data.get_scene_path(tab_index).is_empty()) {
 		return false;
 	}
-
-	tab_closing_idx = tab_index;
-	current_menu_option = SCENE_CLOSE;
-	_discard_changes();
-	changing_scene = false;
+	_close_scene_idx(tab_index);
 	return true;
 }
 
@@ -7070,6 +7067,24 @@ void EditorNode::_cancel_close_scene_tab() {
 void EditorNode::_cancel_confirmation() {
 	stop_project_confirmation = false;
 	stop_download_confirmation = false;
+}
+
+void EditorNode::_close_scene_idx(int p_idx) {
+	tab_closing_idx = p_idx;
+	current_menu_option = SCENE_CLOSE;
+	_discard_changes();
+	changing_scene = false;
+}
+
+void EditorNode::_file_removed(const String &p_removed_file) {
+	int i = 0;
+	for (const EditorData::EditedScene &scene : editor_data.get_edited_scenes()) {
+		if (scene.path == p_removed_file) {
+			_close_scene_idx(i);
+			break;
+		}
+		i++;
+	}
 }
 
 void EditorNode::_prepare_save_confirmation_popup() {
@@ -9470,6 +9485,7 @@ EditorNode::EditorNode() {
 	filesystem_dock->connect("inherit", callable_mp(this, &EditorNode::_inherit_request));
 	filesystem_dock->connect("instantiate", callable_mp(this, &EditorNode::_instantiate_request));
 	filesystem_dock->connect("display_mode_changed", callable_mp(this, &EditorNode::_save_editor_layout));
+	filesystem_dock->connect("file_removed", callable_mp(this, &EditorNode::_file_removed));
 	get_project_settings()->connect_filesystem_dock_signals(filesystem_dock);
 	editor_dock_manager->add_dock(filesystem_dock);
 
@@ -9943,11 +9959,13 @@ EditorNode::EditorNode() {
 		const String output_key = log->get_effective_layout_key();
 		const String audio_key = audio_bus_editor->get_effective_layout_key();
 		const String shader_key = ShaderEditorPlugin::get_singleton()->get_shader_dock()->get_effective_layout_key();
+		const String sprite_frames_key = SpriteFramesEditor::get_dock()->get_effective_layout_key();
 
 		Dictionary offsets;
 		offsets[output_key] = -270;
 		offsets[audio_key] = -450;
 		offsets[shader_key] = -348;
+		offsets[sprite_frames_key] = -350;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
 
