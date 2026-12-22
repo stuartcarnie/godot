@@ -136,6 +136,7 @@ set(GODOT_SOURCE_CLASS_MODULE_DOCUMENTATION_SOURCE
         ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialContextPersistenceConfig.xml
         ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialEntityExtension.xml
         ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialEntityTracker.xml
+        ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialFilterArchetype.xml
         ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialMarkerTrackingCapability.xml
         ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialPlaneTrackingCapability.xml
         ${CMAKE_SOURCE_DIR}/modules/openxr/doc_classes/OpenXRSpatialQueryResultData.xml

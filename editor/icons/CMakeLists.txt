@@ -14,6 +14,8 @@ set_abs(GODOT_EDITOR_ICONS_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}
         ../../modules/csg/icons/CSGCylinder3D.svg
         ../../modules/csg/icons/CSGMesh3D.svg
         ../../modules/csg/icons/CSGPolygon3D.svg
+        ../../modules/csg/icons/CSGPrimitive3D.svg
+        ../../modules/csg/icons/CSGShape3D.svg
         ../../modules/csg/icons/CSGSphere3D.svg
         ../../modules/csg/icons/CSGTorus3D.svg
         ../../modules/gdscript/icons/GDScript.svg
@@ -827,11 +829,13 @@ set_abs(GODOT_EDITOR_ICONS_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}
         ScriptCreateDialog.svg
         ScriptExtend.svg
         ScriptRemove.svg
+        ScrollBar.svg
         ScrollContainer.svg
         Search.svg
         SegmentShape2D.svg
         SeparationRayShape2D.svg
         SeparationRayShape3D.svg
+        Separator.svg
         Shader.svg
         ShaderDock.svg
         ShaderGlobalsOverride.svg
@@ -854,6 +858,7 @@ set_abs(GODOT_EDITOR_ICONS_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}
         SkeletonModifier3D.svg
         SkeletonPreview.svg
         Sky.svg
+        Slider.svg
         SliderJoint3D.svg
         Slot.svg
         Snap.svg

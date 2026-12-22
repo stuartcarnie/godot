@@ -49,6 +49,8 @@ target_sources(editor PRIVATE
         filter_line_edit.h
         progress_dialog.cpp
         progress_dialog.h
+        resizable_scroll_bar.cpp
+        resizable_scroll_bar.h
         touch_actions_panel.cpp
         touch_actions_panel.h
         window_wrapper.cpp
